@@ -2,3 +2,26 @@ plugins { id 'com.android.application' }
 android { namespace 'com.sumax.launcher'; compileSdk 35
  defaultConfig { applicationId 'com.sumax.launcher'; minSdk 26; targetSdk 35; versionCode 29; versionName '0.29' }
 }
+
+// Decode optional text-transport artwork into packaged Android assets.
+def artworkSource = file('src/main/characterBase64')
+def artworkOutput = layout.buildDirectory.dir('generated/sumaxArtwork')
+def prepareArtwork = tasks.register('prepareSumaxArtwork') {
+ inputs.dir(artworkSource).optional()
+ outputs.dir(artworkOutput)
+ doLast {
+  def dest = artworkOutput.get().asFile
+  project.delete(dest)
+  dest.mkdirs()
+  if (artworkSource.isDirectory()) {
+   fileTree(artworkSource).matching { include '**/*.png.b64' }.each { source ->
+    def relative = artworkSource.toPath().relativize(source.toPath()).toString()
+    def target = new File(dest, relative.substring(0, relative.length()-4))
+    target.parentFile.mkdirs()
+    target.bytes = java.util.Base64.getMimeDecoder().decode(source.getText('UTF-8'))
+   }
+  }
+ }
+}
+android.sourceSets.main.assets.srcDir(artworkOutput)
+tasks.named('preBuild').configure { dependsOn(prepareArtwork) }
