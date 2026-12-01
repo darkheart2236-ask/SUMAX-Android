@@ -7,7 +7,7 @@ android { namespace 'com.sumax.launcher'; compileSdk 35
 def artworkSource = file('src/main/characterBase64')
 def artworkOutput = layout.buildDirectory.dir('generated/sumaxArtwork')
 def prepareArtwork = tasks.register('prepareSumaxArtwork') {
- inputs.dir(artworkSource).optional()
+ inputs.files(fileTree(artworkSource) { include '**/*.png.b64' })
  outputs.dir(artworkOutput)
  doLast {
   def dest = artworkOutput.get().asFile
