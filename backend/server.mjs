@@ -4,7 +4,7 @@ const { OPENAI_API_KEY, SUMAX_TOKEN, OPENAI_MODEL, PORT='8080' }=process.env;
 if(!OPENAI_API_KEY||!SUMAX_TOKEN||!OPENAI_MODEL) throw new Error('Configure OPENAI_API_KEY, SUMAX_TOKEN and OPENAI_MODEL');
 const send=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));};
 const modes={Hunter:'Be analytical, energetic and practical. Break complex tasks into actionable steps.',Shadow:'Be calm, concise and strategic. Prioritize the most effective next action without unnecessary drama.',Guardian:'Be warm, patient and practical. Acknowledge expressed feelings without assuming them.'};
-http.createServer(async(req,res)=>{
+const server=http.createServer({requestTimeout:30000,headersTimeout:10000,maxHeaderSize:8192},async(req,res)=>{
  if(req.method==='GET'&&req.url==='/health')return send(res,200,{ok:true});
  if(req.method!=='POST'||req.url!=='/chat')return send(res,404,{error:'Not found'});
  const a=Buffer.from(req.headers.authorization||''),b=Buffer.from('Bearer '+SUMAX_TOKEN);
@@ -24,4 +24,6 @@ http.createServer(async(req,res)=>{
  if(!spoken)return send(res,502,{error:'Empty response'});
  return send(res,200,{reply:spoken,emotion:match?match[1].toLowerCase():'calm'});
  }catch{return send(res,400,{error:'Request failed'});}
-}).listen(Number(PORT),'0.0.0.0');
+});
+server.keepAliveTimeout=5000;
+server.listen(Number(PORT),'0.0.0.0');
