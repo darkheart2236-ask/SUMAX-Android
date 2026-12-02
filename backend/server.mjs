@@ -15,10 +15,13 @@ http.createServer(async(req,res)=>{
  if(typeof message!=='string'||!message.trim()||message.length>4000||!Object.hasOwn(modes,mode))return send(res,400,{error:'Invalid input'});
  if(!Array.isArray(history)||history.length>8||history.some(x=>!x||!['user','assistant'].includes(x.role)||typeof x.content!=='string'||!x.content.trim()||x.content.length>1000))return send(res,400,{error:'Invalid history'});
  const context=history.map(({role,content})=>({role,content}));
- const upstream=await fetch('https://api.openai.com/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({model:OPENAI_MODEL,messages:[{role:'system',content:'You are SUMAX, an Android assistant. '+modes[mode]+' Respond in the language of the latest user message unless asked otherwise. Use conversation history when relevant. Be accurate about uncertainty. Never claim to have performed phone actions or accessed device data unless explicitly confirmed by the application. Keep spoken responses concise by default.'},...context,{role:'user',content:message}],max_completion_tokens:500}),signal:AbortSignal.timeout(20000)});
+ const upstream=await fetch('https://api.openai.com/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({model:OPENAI_MODEL,messages:[{role:'system',content:'You are SUMAX, an Android assistant. '+modes[mode]+' Respond in the language of the latest user message unless asked otherwise. Use conversation history when relevant. Be accurate about uncertainty. Never claim to have performed phone actions or accessed device data unless explicitly confirmed by the application. Keep spoken responses concise by default. Begin each response with exactly one emotion tag from [calm], [happy], [thinking], [surprised], [sad], [angry], [excited], reflecting your intended expression. Then write the spoken response.'},...context,{role:'user',content:message}],max_completion_tokens:500}),signal:AbortSignal.timeout(20000)});
  if(!upstream.ok)return send(res,502,{error:'AI provider unavailable'});
  const data=await upstream.json();const reply=data.choices?.[0]?.message?.content;
  if(typeof reply!=='string'||!reply.trim())return send(res,502,{error:'Empty response'});
- return send(res,200,{reply});
+ const match=reply.match(/^\s*\[(calm|happy|thinking|surprised|sad|angry|excited)\]\s*/i);
+ const spoken=match?reply.slice(match[0].length).trim():reply.trim();
+ if(!spoken)return send(res,502,{error:'Empty response'});
+ return send(res,200,{reply:spoken,emotion:match?match[1].toLowerCase():'calm'});
  }catch{return send(res,400,{error:'Request failed'});}
 }).listen(Number(PORT),'0.0.0.0');
