@@ -1,0 +1,42 @@
+name: Backend checks
+on: [push, pull_request]
+jobs:
+  gateway:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax check
+        run: node --check backend/server.mjs
+      - name: Gateway smoke tests
+        env:
+          OPENAI_API_KEY: test-only
+          SUMAX_TOKEN: test-token
+          OPENAI_MODEL: test-model
+          PORT: '8080'
+        run: |
+          node backend/server.mjs > /tmp/sumax.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat /tmp/sumax.log' EXIT
+          for i in {1..20}; do
+            if curl -fsS http://127.0.0.1:8080/health; then break; fi
+            sleep 1
+          done
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base='http://127.0.0.1:8080';
+          const health=await fetch(base+'/health');
+          assert.equal(health.status,200);
+          assert.deepEqual(await health.json(),{ok:true});
+          assert.equal((await fetch(base+'/missing')).status,404);
+          const post=(body,token='test-token')=>fetch(base+'/chat',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+          assert.equal((await post({},'wrong')).status,401);
+          assert.equal((await post({message:'',mode:'Hunter'})).status,400);
+          assert.equal((await post({message:'hi',mode:'invalid'})).status,400);
+          assert.equal((await post({message:'hi',mode:'Hunter',history:[{role:'system',content:'bad'}]})).status,400);
+          assert.equal((await post({message:'hi',mode:'Hunter',history:Array(9).fill({role:'user',content:'hi'})})).status,400);
+          assert.equal((await post({message:'x'.repeat(17000),mode:'Hunter'})).status,413);
+          console.log('Gateway smoke tests passed');
+          JS
