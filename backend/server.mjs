@@ -3,7 +3,7 @@ import { timingSafeEqual } from 'node:crypto';
 const { OPENAI_API_KEY, SUMAX_TOKEN, OPENAI_MODEL, PORT='8080' }=process.env;
 if(!OPENAI_API_KEY||!SUMAX_TOKEN||!OPENAI_MODEL) throw new Error('Configure OPENAI_API_KEY, SUMAX_TOKEN and OPENAI_MODEL');
 const send=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));};
-const modes={Hunter:'Be analytical and practical.',Shadow:'Be concise and strategic.',Guardian:'Be supportive and practical.'};
+const modes={Hunter:'Be analytical, energetic and practical. Break complex tasks into actionable steps.',Shadow:'Be calm, concise and strategic. Prioritize the most effective next action without unnecessary drama.',Guardian:'Be warm, patient and practical. Acknowledge expressed feelings without assuming them.'};
 http.createServer(async(req,res)=>{
  if(req.method==='GET'&&req.url==='/health')return send(res,200,{ok:true});
  if(req.method!=='POST'||req.url!=='/chat')return send(res,404,{error:'Not found'});
@@ -15,7 +15,7 @@ http.createServer(async(req,res)=>{
  if(typeof message!=='string'||!message.trim()||message.length>4000||!Object.hasOwn(modes,mode))return send(res,400,{error:'Invalid input'});
  if(!Array.isArray(history)||history.length>8||history.some(x=>!x||!['user','assistant'].includes(x.role)||typeof x.content!=='string'||!x.content.trim()||x.content.length>1000))return send(res,400,{error:'Invalid history'});
  const context=history.map(({role,content})=>({role,content}));
- const upstream=await fetch('https://api.openai.com/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({model:OPENAI_MODEL,messages:[{role:'system',content:'You are SUMAX, a helpful assistant. '+modes[mode]},...context,{role:'user',content:message}],max_completion_tokens:500}),signal:AbortSignal.timeout(20000)});
+ const upstream=await fetch('https://api.openai.com/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({model:OPENAI_MODEL,messages:[{role:'system',content:'You are SUMAX, an Android assistant. '+modes[mode]+' Respond in the language of the latest user message unless asked otherwise. Use conversation history when relevant. Be accurate about uncertainty. Never claim to have performed phone actions or accessed device data unless explicitly confirmed by the application. Keep spoken responses concise by default.'},...context,{role:'user',content:message}],max_completion_tokens:500}),signal:AbortSignal.timeout(20000)});
  if(!upstream.ok)return send(res,502,{error:'AI provider unavailable'});
  const data=await upstream.json();const reply=data.choices?.[0]?.message?.content;
  if(typeof reply!=='string'||!reply.trim())return send(res,502,{error:'Empty response'});
