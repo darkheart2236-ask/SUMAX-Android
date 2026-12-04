@@ -38,5 +38,12 @@ jobs:
           assert.equal((await post({message:'hi',mode:'Hunter',history:[{role:'system',content:'bad'}]})).status,400);
           assert.equal((await post({message:'hi',mode:'Hunter',history:Array(9).fill({role:'user',content:'hi'})})).status,400);
           assert.equal((await post({message:'x'.repeat(17000),mode:'Hunter'})).status,413);
+          assert.equal((await fetch(base+'/chat',{method:'POST'})).status,401);
+          assert.equal((await fetch(base+'/chat',{method:'POST',headers:{Authorization:'Bearer test-token','Content-Type':'application/json'},body:'{'})).status,400);
+          assert.equal((await post(null)).status,400);
+          assert.equal((await post({message:'x'.repeat(4001),mode:'Hunter'})).status,400);
+          assert.equal((await post({message:'hi',mode:'Hunter',history:null})).status,400);
+          assert.equal((await post({message:'hi',mode:'Hunter',history:[{role:'user',content:' '.repeat(5)}]})).status,400);
+          assert.equal((await post({message:'hi',mode:'Hunter',history:[{role:'assistant',content:'x'.repeat(1001)}]})).status,400);
           console.log('Gateway smoke tests passed');
           JS
