@@ -1,12 +1,14 @@
 import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 const { OPENAI_API_KEY, SUMAX_TOKEN, OPENAI_MODEL, PORT='8080' }=process.env;
-if(!OPENAI_API_KEY||!SUMAX_TOKEN||!OPENAI_MODEL) throw new Error('Configure OPENAI_API_KEY, SUMAX_TOKEN and OPENAI_MODEL');
+const missingConfig=Object.entries({OPENAI_API_KEY,SUMAX_TOKEN,OPENAI_MODEL}).filter(([,value])=>!value?.trim()).map(([key])=>key);
+if(missingConfig.length) console.error('Missing required configuration: '+missingConfig.join(', '));
 const send=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));};
 const modes={Hunter:'Be analytical, energetic and practical. Break complex tasks into actionable steps.',Shadow:'Be calm, concise and strategic. Prioritize the most effective next action without unnecessary drama.',Guardian:'Be warm, patient and practical. Acknowledge expressed feelings without assuming them.'};
 const server=http.createServer({requestTimeout:30000,headersTimeout:10000,maxHeaderSize:8192},async(req,res)=>{
- if(req.method==='GET'&&req.url==='/health')return send(res,200,{ok:true});
+ if(req.method==='GET'&&req.url==='/health')return send(res,missingConfig.length?503:200,{ok:!missingConfig.length});
  if(req.method!=='POST'||req.url!=='/chat')return send(res,404,{error:'Not found'});
+ if(missingConfig.length)return send(res,503,{error:'AI gateway not configured'});
  const a=Buffer.from(req.headers.authorization||''),b=Buffer.from('Bearer '+SUMAX_TOKEN);
  if(a.length!==b.length||!timingSafeEqual(a,b))return send(res,401,{error:'Unauthorized'});
  try{
