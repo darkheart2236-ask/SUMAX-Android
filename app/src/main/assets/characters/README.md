@@ -1,8 +1,9 @@
 The three calm.png files are the original transparent Hunter, Shadow and Guardian
 artwork supplied by the SUMAX owner. Required assets are validated before building.
 
-AssistantView uses AvatarMotion to animate each emotion and speech from these
-transparent originals. Optional per-character emotion PNGs (happy.png,
-thinking.png, surprised.png, sad.png, angry.png, excited.png) and matching
-*_speaking.png files can provide distinct facial artwork without changing code.
-The calm artwork remains the fallback. A generic speaking.png is also supported.
+AvatarRig binds each original cutout to calibrated head, chest, shoulder, elbow
+and knee landmarks. AssistantView skins a continuous mesh at runtime, with
+emotion poses, blinking, gestures, drag tracking and TTS word-timed mouth shapes.
+Shadow keeps its armored helmet and uses glowing eyes/helmet movement rather than
+inventing human lips. The current art is a flattened image, not separately drawn
+layers; large occluded-arm movements and phoneme-perfect lip sync are not available.

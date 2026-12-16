@@ -9,6 +9,16 @@ import java.io.InputStream;
 public class AssistantView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF destination = new RectF();
+    private AvatarRig.Mesh rig = new AvatarRig.Mesh(1);
+    private final AvatarRig.Pose pose = new AvatarRig.Pose();
+    private final Paint facePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path facePath = new Path();
+    private final float[] facePoint = new float[2];
+    private long actionStart, rangeStart, modeStart;
+    private int action = AvatarRig.NONE, speechViseme = AvatarRig.OPEN;
+    private boolean listening;
+    private float gaze, targetGaze, touchOrigin;
+    private boolean dragged;
     private final RectF auraBounds = new RectF();
     private final java.util.HashSet<String> missing = new java.util.HashSet<>();
     private final android.util.LruCache<String, Bitmap> cache = new android.util.LruCache<String, Bitmap>(12 * 1024 * 1024) {
@@ -17,7 +27,7 @@ public class AssistantView extends View {
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable resetEmotion = () -> setEmotion(0);
     private int mode = 1, emotion = 0;
-    private Bitmap bitmap, talkingFrame;
+    private Bitmap bitmap;
     private boolean speaking;
     private long speechBeatUntil, changed = SystemClock.uptimeMillis(), lastFrame;
     private float motionEnergy;
@@ -26,20 +36,50 @@ public class AssistantView extends View {
     public AssistantView(Context context) {
         super(context);
         setFocusable(true);
-        setOnClickListener(v -> setEmotion((emotion + 1) % AvatarMotion.EMOTIONS.length));
+        setOnClickListener(v -> {
+            if (dragged) { dragged = false; return; }
+            setEmotion((emotion + 1) % AvatarMotion.EMOTIONS.length);
+            startAction(emotion == 1 || emotion == 6 ? AvatarRig.CHEER : AvatarRig.NOD);
+        });
+        setOnLongClickListener(v -> { startAction(AvatarRig.GREET); return true; });
+        setOnTouchListener((v,event) -> {
+            if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                touchOrigin=event.getX();dragged=false;
+            } else if (event.getActionMasked() == android.view.MotionEvent.ACTION_MOVE) {
+                if(Math.abs(event.getX()-touchOrigin)>12*getResources().getDisplayMetrics().density) dragged=true;
+                targetGaze=AvatarRig.clamp((event.getX()/Math.max(1,getWidth())-.5f)*2,-1,1);
+                invalidate();
+            } else if(event.getActionMasked()==android.view.MotionEvent.ACTION_UP ||
+                    event.getActionMasked()==android.view.MotionEvent.ACTION_CANCEL) {
+                targetGaze=0;invalidate();
+            }
+            return false;
+        });
         load();
     }
     private boolean powerSaving() {
         android.os.PowerManager pm = (android.os.PowerManager)getContext().getSystemService(Context.POWER_SERVICE);
         return pm != null && pm.isPowerSaveMode();
     }
-    public void markSpeechRange(int length) {
-        speechBeatUntil = SystemClock.uptimeMillis() + Math.max(90, Math.min(420, length * 65));
+    public void markSpeechRange(CharSequence word) {
+        rangeStart = SystemClock.uptimeMillis();
+        speechBeatUntil = rangeStart + Math.max(100, Math.min(480, word.length() * 65));
+        speechViseme = AvatarRig.viseme(word);
         invalidate();
+    }
+    public void setListening(boolean value) {
+        listening=value;
+        if(value)startAction(AvatarRig.LISTEN);
+        updateDescription();invalidate();
+    }
+    private void startAction(int value) {
+        action=value;actionStart=SystemClock.uptimeMillis();
+        updateDescription();invalidate();
     }
     public void setSpeaking(boolean value) {
         speaking = value;
-        if (!value) speechBeatUntil = 0;
+        if (!value) { speechBeatUntil = 0; rangeStart=0; }
+        else listening=false;
         handler.removeCallbacks(resetEmotion);
         if (!value && emotion != 0 && emotion != 2) handler.postDelayed(resetEmotion, 1800);
         updateDescription();
@@ -48,6 +88,8 @@ public class AssistantView extends View {
     public void setMode(int m) {
         handler.removeCallbacks(resetEmotion);
         mode = AvatarMotion.clampMode(m);
+        rig = new AvatarRig.Mesh(mode);
+        listening=false; action=AvatarRig.NONE; gaze=targetGaze=0; modeStart=SystemClock.uptimeMillis();
         emotion = 0;
         speaking = false;
         speechBeatUntil = 0;
@@ -76,20 +118,19 @@ public class AssistantView extends View {
     }
     private void load() {
         changed = SystemClock.uptimeMillis();
-        bitmap = read(AvatarMotion.asset(mode, emotion, false));
-        if (bitmap == null) bitmap = read(AvatarMotion.calmAsset(mode));
-        talkingFrame = read(AvatarMotion.asset(mode, emotion, true));
-        if (talkingFrame == null) talkingFrame = read("characters/" + AvatarMotion.MODES[mode] + "/speaking.png");
+        bitmap = read(AvatarMotion.calmAsset(mode));
         updateDescription();
         invalidate();
     }
     private void updateDescription() {
         setContentDescription(AvatarMotion.MODES[mode] + " " + AvatarMotion.EMOTIONS[emotion]
-                + (speaking ? ", speaking" : "") + ". Tap to preview next emotion.");
+                + (speaking ? ", speaking" : listening ? ", listening" : "")
+                + (action == AvatarRig.GREET ? ", greeting" : action == AvatarRig.CHEER ? ", cheering" : action == AvatarRig.NOD ? ", nodding" : "")
+                + ". Tap to react; hold to greet; drag to look.");
     }
     @Override protected void onDetachedFromWindow() {
         handler.removeCallbacks(resetEmotion);
-        speaking = false;
+        speaking = false; listening=false; action=AvatarRig.NONE;
         speechBeatUntil = 0;
         motionEnergy = 0;
         lastFrame = 0;
@@ -116,11 +157,18 @@ public class AssistantView extends View {
         long now = SystemClock.uptimeMillis();
         float dt = lastFrame == 0 ? .033f : Math.min(.1f, (now-lastFrame)/1000f);
         lastFrame = now;
-        boolean beat = speaking && (now < speechBeatUntil || (now / 130) % 2 == 0);
-        motionEnergy += ((beat ? 1f : 0f) - motionEnergy) * Math.min(1f, dt * 9f);
+        boolean timedRange=now<speechBeatUntil;
+        float phase=timedRange?(now-rangeStart)/(float)Math.max(1,speechBeatUntil-rangeStart):(now%310)/310f;
+        float syllable=(float)Math.sin(Math.PI * phase);
+        float mouthTarget=speaking?Math.max(0,syllable):0;
+        motionEnergy += (mouthTarget-motionEnergy)*Math.min(1f,dt*17f);
+        gaze+=(targetGaze-gaze)*Math.min(1f,dt*9f);
+        if(action!=AvatarRig.NONE && now-actionStart>=AvatarRig.duration(action)){action=AvatarRig.NONE;updateDescription();}
         boolean lowPower = powerSaving();
         AvatarMotion.Frame f = AvatarMotion.frame(mode, emotion, now - changed, motionEnergy, lowPower);
-        Bitmap frame = beat && talkingFrame != null ? talkingFrame : bitmap;
+        Bitmap frame = bitmap; // Rig calibrated to the original calm cutout.
+        AvatarRig.pose(pose,mode,emotion,now,now-changed,action,now-actionStart,
+                speaking,timedRange?speechViseme:AvatarRig.OPEN,motionEnergy,gaze,lowPower);
         // Fit a transparent sprite inside the avatar area without clipping its feet or weapon.
         float fit = Math.min(getWidth() * .85f / frame.getWidth(), getHeight() * .75f / frame.getHeight());
         float w = frame.getWidth() * fit;
@@ -128,7 +176,8 @@ public class AssistantView extends View {
         float cx = getWidth() / 2f;
         float cy = getHeight() * .49f + f.y * getHeight();
         float transition = Math.min(1f, (now - changed) / 200f);
-        float scale = f.scale * (.97f + .03f * transition);
+        float summon=AvatarRig.smooth((now-modeStart)/360f);
+        float scale = f.scale * (.97f + .03f * transition) * (.89f+.11f*summon);
         destination.set(cx - w/2, cy - h/2, cx + w/2, cy + h/2);
 
         // The aura conveys the current reaction even without optional facial sprites.
@@ -144,7 +193,12 @@ public class AssistantView extends View {
         canvas.save();
         canvas.rotate(f.angle, cx, cy + h*.26f);
         canvas.scale(scale, scale, cx, cy);
-        canvas.drawBitmap(frame, null, destination, paint);
+        if(frame.getWidth()==rig.m.width && frame.getHeight()==455){
+            float sx=w/rig.m.width,sy=h/455f;
+            float[] vertices=rig.deform(pose,destination.left,destination.top,sx,sy);
+            canvas.drawBitmapMesh(frame,AvatarRig.COLS,AvatarRig.ROWS,vertices,0,null,0,paint);
+            drawFace(canvas,sx,sy);
+        }else canvas.drawBitmap(frame,null,destination,paint);
         canvas.restore();
         paint.setColor(emotion == 0 ? modeColors[mode] : AvatarMotion.aura(emotion));
         paint.setTextAlign(Paint.Align.CENTER);
@@ -152,7 +206,44 @@ public class AssistantView extends View {
         float baseline = getHeight() - 4 * getResources().getDisplayMetrics().density;
         if (getHeight() > 80 * getResources().getDisplayMetrics().density)
             canvas.drawText(AvatarMotion.EMOTIONS[emotion].toUpperCase(java.util.Locale.ROOT)
-                    + (speaking ? " · SPEAKING" : ""), cx, baseline, paint);
-        if (isShown() && hasWindowFocus()) postInvalidateDelayed(lowPower && !speaking ? 150 : speaking ? 33 : 50);
+                    + (speaking ? " · SPEAKING" : listening ? " · LISTENING" : action==AvatarRig.GREET ? " · GREETING" : ""), cx, baseline, paint);
+        if (isShown() && hasWindowFocus()) postInvalidateDelayed(lowPower && !speaking ? 100 : 33);
+    }
+
+    private void point(float x,float y,float sx,float sy) {
+        rig.landmark(x,y,pose,destination.left,destination.top,sx,sy,facePoint);
+    }
+    private void drawFace(Canvas c,float sx,float sy) {
+        AvatarRig.Model m=rig.m;
+        if(m.helmet){
+            if(pose.eyeGlow>.08f){
+                facePaint.setColor(0xffe3adff);facePaint.setAlpha((int)(100*pose.eyeGlow));
+                point(m.e1x,m.e1y,sx,sy);c.drawOval(facePoint[0]-3*sx,facePoint[1]-1.1f*sy,facePoint[0]+3*sx,facePoint[1]+1.1f*sy,facePaint);
+                point(m.e2x,m.e2y,sx,sy);c.drawOval(facePoint[0]-3*sx,facePoint[1]-1.1f*sy,facePoint[0]+3*sx,facePoint[1]+1.1f*sy,facePaint);
+            }
+            return;
+        }
+        if(pose.blink>.55f){
+            facePaint.setColor(mode==0?0xff3b2733:0xff733b37);
+            facePaint.setAlpha((int)(190*pose.blink));
+            facePaint.setStrokeWidth(Math.max(.6f, .9f*sx));
+            facePaint.setStyle(Paint.Style.STROKE);
+            point(m.e1x,m.e1y,sx,sy);c.drawLine(facePoint[0]-2.7f*sx,facePoint[1],facePoint[0]+2.7f*sx,facePoint[1]-.6f*sy,facePaint);
+            point(m.e2x,m.e2y,sx,sy);c.drawLine(facePoint[0]-3.2f*sx,facePoint[1],facePoint[0]+3.2f*sx,facePoint[1]-.8f*sy,facePaint);
+            facePaint.setStyle(Paint.Style.FILL);
+        }
+        if(pose.mouth>.10f || Math.abs(pose.smile)>.2f){
+            float mw=(pose.round>.5f?1.9f:3.0f)*sx;
+            float mh=(.25f+2.1f*pose.mouth)*sy;
+            point(m.mx,m.my,sx,sy);
+            float x=facePoint[0],y=facePoint[1];
+            float corner=pose.smile*1.15f*sy;
+            facePaint.setColor(mode==0?0xff57343a:0xff803e44);
+            facePaint.setAlpha(210);facePaint.setStyle(Paint.Style.FILL);
+            facePath.reset();facePath.moveTo(x-mw,y-corner);
+            facePath.quadTo(x,y-mh,x+mw,y-corner);
+            facePath.quadTo(x,y+mh*1.45f,x-mw,y-corner);facePath.close();
+            c.drawPath(facePath,facePaint);
+        }
     }
 }
