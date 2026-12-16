@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' }
 android { namespace 'com.sumax.launcher'; compileSdk 35
- defaultConfig { applicationId 'com.sumax.launcher'; minSdk 26; targetSdk 35; versionCode 29; versionName '0.29' }
+ defaultConfig { applicationId 'com.sumax.launcher'; minSdk 26; targetSdk 35; versionCode 30; versionName '0.30' }
 }
 
 // Decode optional text-transport artwork into packaged Android assets.
@@ -25,3 +25,43 @@ def prepareArtwork = tasks.register('prepareSumaxArtwork') {
 }
 android.sourceSets.main.assets.srcDir(artworkOutput)
 tasks.named('preBuild').configure { dependsOn(prepareArtwork) }
+
+
+// Fail early instead of silently packaging an avatar-less launcher.
+def verifyCharacters = tasks.register('verifySumaxCharacters') {
+ inputs.dir(file('src/main/assets/characters'))
+ doLast {
+  ['hunter', 'shadow', 'guardian'].each { mode ->
+   def sprite = file("src/main/assets/characters/${mode}/calm.png")
+   if (!sprite.isFile()) throw new GradleException("Missing required SUMAX character: ${mode}")
+   def image = javax.imageio.ImageIO.read(sprite)
+   if (image == null || !image.colorModel.hasAlpha()) throw new GradleException("Invalid transparent SUMAX character: ${mode}")
+   boolean transparent = false
+   boolean visible = false
+   for (int y = 0; y < image.height; y++) {
+    for (int x = 0; x < image.width; x++) {
+     int alpha = (image.getRGB(x, y) >>> 24)
+     transparent |= alpha == 0
+     visible |= alpha > 128
+    }
+   }
+   if (!transparent || !visible) throw new GradleException("SUMAX character must have visible artwork and transparent pixels: ${mode}")
+  }
+ }
+}
+tasks.named('preBuild').configure { dependsOn(verifyCharacters) }
+
+// Exercise the platform-independent reaction logic in the APK's build.
+def compileMotionCheck = tasks.register('compileSumaxMotionCheck', JavaCompile) {
+ source = files('src/main/java/com/sumax/launcher/AvatarMotion.java', '../tools/AvatarMotionCheck.java')
+ classpath = files()
+ destinationDirectory = layout.buildDirectory.dir('sumaxMotionCheck')
+ options.release.set(17)
+}
+def checkMotion = tasks.register('verifySumaxMotion', JavaExec) {
+ dependsOn(compileMotionCheck)
+ classpath = files(compileMotionCheck.flatMap { it.destinationDirectory })
+ mainClass.set('com.sumax.launcher.AvatarMotionCheck')
+ workingDir = rootProject.projectDir
+}
+tasks.named('preBuild').configure { dependsOn(checkMotion) }

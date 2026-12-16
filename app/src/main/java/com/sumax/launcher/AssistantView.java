@@ -1,38 +1,158 @@
 package com.sumax.launcher;
+
 import android.content.Context;
 import android.graphics.*;
 import android.os.SystemClock;
 import android.view.View;
 import java.io.InputStream;
+
 public class AssistantView extends View {
- private final Paint paint=new Paint(3);
- private final String[] modes={"hunter","shadow","guardian"};
- private final String[] emotions={"calm","happy","thinking","surprised","sad","angry","excited"};
- private int mode=1, emotion=0;
- private Bitmap bitmap;
- private Bitmap previousBitmap;
- private int previousMode=-1;
- private final java.util.HashSet<String> missing=new java.util.HashSet<>();
- private final android.util.LruCache<String,Bitmap> cache=new android.util.LruCache<String,Bitmap>(12*1024*1024){@Override protected int sizeOf(String k,Bitmap b){return b.getByteCount();}};
- private final RectF destination=new RectF();
- private final RectF previousDestination=new RectF();
- private boolean powerSaving(){android.os.PowerManager pm=(android.os.PowerManager)getContext().getSystemService(Context.POWER_SERVICE);return pm!=null&&pm.isPowerSaveMode();}
- private boolean speaking;
- private long speechBeatUntil;
- public void markSpeechRange(int length){speechBeatUntil=SystemClock.uptimeMillis()+Math.max(90,Math.min(420,length*65));invalidate();}
- private float motionEnergy=0f;
- private long lastFrame=0L;
- private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
- private final Runnable resetEmotion=()->setEmotion(0);
- public void setSpeaking(boolean value){speaking=value;if(!value)speechBeatUntil=0;handler.removeCallbacks(resetEmotion);if(!value&&emotion!=0&&emotion!=2)handler.postDelayed(resetEmotion,1800);invalidate();}
- private long changed=SystemClock.uptimeMillis();
- public AssistantView(Context c){super(c);setLayerType(View.LAYER_TYPE_SOFTWARE,null);setOnClickListener(v->setEmotion((emotion+1)%emotions.length));load();}
- public void setMode(int m){handler.removeCallbacks(resetEmotion);mode=Math.max(0,Math.min(m,2));emotion=0;load();}
- public void setEmotion(int e){emotion=Math.max(0,Math.min(e,emotions.length-1));handler.removeCallbacks(resetEmotion);if(!speaking&&emotion!=0&&emotion!=2)handler.postDelayed(resetEmotion,4500);load();}
- private Bitmap read(String path){if(missing.contains(path))return null;Bitmap cached=cache.get(path);if(cached!=null)return cached;try(InputStream in=getContext().getAssets().open(path)){Bitmap b=BitmapFactory.decodeStream(in);if(b!=null)cache.put(path,b);else missing.add(path);return b;}catch(java.io.IOException e){missing.add(path);return null;}}
- private Bitmap talkingFrame;
- private void load(){previousBitmap=previousMode==mode?bitmap:null;previousMode=mode;changed=SystemClock.uptimeMillis();bitmap=read("characters/"+modes[mode]+"/"+emotions[emotion]+".png");if(bitmap==null)bitmap=read("characters/"+modes[mode]+"/calm.png");talkingFrame=read("characters/"+modes[mode]+"/"+emotions[emotion]+"_speaking.png");if(talkingFrame==null)talkingFrame=read("characters/"+modes[mode]+"/speaking.png");setContentDescription(modes[mode]+" "+emotions[emotion]);invalidate();}
- @Override protected void onDetachedFromWindow(){handler.removeCallbacks(resetEmotion);speaking=false;motionEnergy=0f;lastFrame=0L;super.onDetachedFromWindow();}
- @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)invalidate();}
- @Override protected void onDraw(Canvas c){super.onDraw(c);if(bitmap!=null){float s=Math.min(getWidth()/(float)bitmap.getWidth(),(getHeight()*.94f)/bitmap.getHeight());float w=bitmap.getWidth()*s,h=bitmap.getHeight()*s,x=(getWidth()-w)/2,y=(getHeight()-h)/2+(float)Math.sin(SystemClock.uptimeMillis()/650.0)*getHeight()*.015f;long now=SystemClock.uptimeMillis(); float dt=lastFrame==0?0.033f:Math.min(0.1f,(now-lastFrame)/1000f);lastFrame=now;float target=speaking?1f:0f;motionEnergy+=(target-motionEnergy)*Math.min(1f,dt*8f);float progress=Math.min(1f,(SystemClock.uptimeMillis()-changed)/220f);float breath=(float)Math.sin(now/1100.0)*0.009f;float pulse=1f+(1f-progress)*0.04f+breath+motionEnergy*(float)Math.sin(now/100.0)*0.018f;float tilt=(float)Math.sin(now/(emotion==6?420.0:900.0))*(emotion==6?2.8f:emotion==2?1.2f:emotion==5?1.6f:0.35f)+(emotion==4?-1.5f:0f);y+=(float)Math.sin(now/380.0)*getHeight()*(emotion==6?0.018f:emotion==5?0.006f:0f); c.save();c.rotate(tilt,getWidth()/2f,getHeight()/2f);c.scale(pulse,pulse,getWidth()/2f,getHeight()/2f);paint.setAlpha((int)(180+75*progress));destination.set(x,y,x+w,y+h);Bitmap frame=(speaking&&talkingFrame!=null&&(now<speechBeatUntil||((now/(emotion==4?190:emotion==6?100:130))%2==0)))?talkingFrame:bitmap;if(previousBitmap!=null&&progress<1f){float oldScale=Math.min(getWidth()/(float)previousBitmap.getWidth(),getHeight()*.94f/previousBitmap.getHeight());float ow=previousBitmap.getWidth()*oldScale,oh=previousBitmap.getHeight()*oldScale;paint.setAlpha((int)(255*(1f-progress)));previousDestination.set((getWidth()-ow)/2,(getHeight()-oh)/2,(getWidth()+ow)/2,(getHeight()+oh)/2);c.drawBitmap(previousBitmap,null,previousDestination,paint);paint.setAlpha((int)(255*progress));}else previousBitmap=null;c.drawBitmap(frame,null,destination,paint);paint.setAlpha(255);c.restore();if(isShown()&&hasWindowFocus())postInvalidateDelayed(powerSaving()&&!speaking?150:speaking||motionEnergy>0.02f||progress<1f?33:emotion==0?80:50);}else{paint.setColor(0xffa9b9d4);paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(14*getResources().getDisplayMetrics().scaledDensity);c.drawText(modes[mode]+" • Artwork pending",getWidth()/2f,getHeight()/2f,paint);}}
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final RectF destination = new RectF();
+    private final RectF auraBounds = new RectF();
+    private final java.util.HashSet<String> missing = new java.util.HashSet<>();
+    private final android.util.LruCache<String, Bitmap> cache = new android.util.LruCache<String, Bitmap>(12 * 1024 * 1024) {
+        @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
+    };
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable resetEmotion = () -> setEmotion(0);
+    private int mode = 1, emotion = 0;
+    private Bitmap bitmap, talkingFrame;
+    private boolean speaking;
+    private long speechBeatUntil, changed = SystemClock.uptimeMillis(), lastFrame;
+    private float motionEnergy;
+    private final int[] modeColors = {0xff55ddff, 0xffb49aff, 0xffff626d};
+
+    public AssistantView(Context context) {
+        super(context);
+        setFocusable(true);
+        setOnClickListener(v -> setEmotion((emotion + 1) % AvatarMotion.EMOTIONS.length));
+        load();
+    }
+    private boolean powerSaving() {
+        android.os.PowerManager pm = (android.os.PowerManager)getContext().getSystemService(Context.POWER_SERVICE);
+        return pm != null && pm.isPowerSaveMode();
+    }
+    public void markSpeechRange(int length) {
+        speechBeatUntil = SystemClock.uptimeMillis() + Math.max(90, Math.min(420, length * 65));
+        invalidate();
+    }
+    public void setSpeaking(boolean value) {
+        speaking = value;
+        if (!value) speechBeatUntil = 0;
+        handler.removeCallbacks(resetEmotion);
+        if (!value && emotion != 0 && emotion != 2) handler.postDelayed(resetEmotion, 1800);
+        updateDescription();
+        invalidate();
+    }
+    public void setMode(int m) {
+        handler.removeCallbacks(resetEmotion);
+        mode = AvatarMotion.clampMode(m);
+        emotion = 0;
+        speaking = false;
+        speechBeatUntil = 0;
+        motionEnergy = 0;
+        load();
+    }
+    public void setEmotion(int e) {
+        emotion = AvatarMotion.clampEmotion(e);
+        handler.removeCallbacks(resetEmotion);
+        if (!speaking && emotion != 0 && emotion != 2) handler.postDelayed(resetEmotion, 4500);
+        load();
+    }
+    private Bitmap read(String path) {
+        if (missing.contains(path)) return null;
+        Bitmap cached = cache.get(path);
+        if (cached != null) return cached;
+        try (InputStream in = getContext().getAssets().open(path)) {
+            Bitmap result = BitmapFactory.decodeStream(in);
+            if (result != null) cache.put(path, result);
+            else missing.add(path);
+            return result;
+        } catch (java.io.IOException e) {
+            missing.add(path);
+            return null;
+        }
+    }
+    private void load() {
+        changed = SystemClock.uptimeMillis();
+        bitmap = read(AvatarMotion.asset(mode, emotion, false));
+        if (bitmap == null) bitmap = read(AvatarMotion.calmAsset(mode));
+        talkingFrame = read(AvatarMotion.asset(mode, emotion, true));
+        if (talkingFrame == null) talkingFrame = read("characters/" + AvatarMotion.MODES[mode] + "/speaking.png");
+        updateDescription();
+        invalidate();
+    }
+    private void updateDescription() {
+        setContentDescription(AvatarMotion.MODES[mode] + " " + AvatarMotion.EMOTIONS[emotion]
+                + (speaking ? ", speaking" : "") + ". Tap to preview next emotion.");
+    }
+    @Override protected void onDetachedFromWindow() {
+        handler.removeCallbacks(resetEmotion);
+        speaking = false;
+        speechBeatUntil = 0;
+        motionEnergy = 0;
+        lastFrame = 0;
+        super.onDetachedFromWindow();
+    }
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) { lastFrame = 0; invalidate(); }
+    }
+    @Override protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility == VISIBLE) { lastFrame = 0; invalidate(); }
+    }
+    @Override protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        if (getWidth() <= 0 || getHeight() <= 0) return;
+        if (bitmap == null) {
+            paint.setColor(0xffa9b9d4);
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTextSize(14 * getResources().getDisplayMetrics().scaledDensity);
+            canvas.drawText(AvatarMotion.MODES[mode] + " artwork unavailable", getWidth()/2f, getHeight()/2f, paint);
+            return;
+        }
+        long now = SystemClock.uptimeMillis();
+        float dt = lastFrame == 0 ? .033f : Math.min(.1f, (now-lastFrame)/1000f);
+        lastFrame = now;
+        boolean beat = speaking && (now < speechBeatUntil || (now / 130) % 2 == 0);
+        motionEnergy += ((beat ? 1f : 0f) - motionEnergy) * Math.min(1f, dt * 9f);
+        boolean lowPower = powerSaving();
+        AvatarMotion.Frame f = AvatarMotion.frame(mode, emotion, now - changed, motionEnergy, lowPower);
+        Bitmap frame = beat && talkingFrame != null ? talkingFrame : bitmap;
+        // Fit a transparent sprite inside the avatar area without clipping its feet or weapon.
+        float fit = Math.min(getWidth() * .85f / frame.getWidth(), getHeight() * .75f / frame.getHeight());
+        float w = frame.getWidth() * fit;
+        float h = frame.getHeight() * fit;
+        float cx = getWidth() / 2f;
+        float cy = getHeight() * .49f + f.y * getHeight();
+        float transition = Math.min(1f, (now - changed) / 200f);
+        float scale = f.scale * (.97f + .03f * transition);
+        destination.set(cx - w/2, cy - h/2, cx + w/2, cy + h/2);
+
+        // The aura conveys the current reaction even without optional facial sprites.
+        paint.setColor(emotion == 0 ? modeColors[mode] : AvatarMotion.aura(emotion));
+        paint.setAlpha((int)(32 + 90 * f.energy));
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(Math.max(1f, getResources().getDisplayMetrics().density));
+        float radius = w * (.46f + f.energy * .12f);
+        auraBounds.set(cx-radius, cy+h*.42f, cx+radius, cy+h*.54f);
+        canvas.drawOval(auraBounds, paint);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setAlpha(255);
+        canvas.save();
+        canvas.rotate(f.angle, cx, cy + h*.26f);
+        canvas.scale(scale, scale, cx, cy);
+        canvas.drawBitmap(frame, null, destination, paint);
+        canvas.restore();
+        paint.setColor(emotion == 0 ? modeColors[mode] : AvatarMotion.aura(emotion));
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setTextSize(11 * getResources().getDisplayMetrics().scaledDensity);
+        float baseline = getHeight() - 4 * getResources().getDisplayMetrics().density;
+        if (getHeight() > 80 * getResources().getDisplayMetrics().density)
+            canvas.drawText(AvatarMotion.EMOTIONS[emotion].toUpperCase(java.util.Locale.ROOT)
+                    + (speaking ? " · SPEAKING" : ""), cx, baseline, paint);
+        if (isShown() && hasWindowFocus()) postInvalidateDelayed(lowPower && !speaking ? 150 : speaking ? 33 : 50);
+    }
 }
