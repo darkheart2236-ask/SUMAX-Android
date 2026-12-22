@@ -7,8 +7,17 @@ final class AvatarActing {
             case "wave": case "greet": case "wave to me": return AvatarRig.GREET;
             case "nod": case "nod your head": return AvatarRig.NOD;
             case "cheer": case "celebrate": return AvatarRig.CHEER;
+            case "bow": return AvatarRig.BOW;
+            case "laugh": return AvatarRig.LAUGH;
+            case "shrug": return AvatarRig.SHRUG;
             default: return AvatarRig.NONE;
         }
+    }
+    static String actionLabel(int action){
+        switch(action){case AvatarRig.GREET:return "Greeting";case AvatarRig.NOD:return "Acknowledging";case AvatarRig.CHEER:return "Celebrating";case AvatarRig.BOW:return "Bowing";case AvatarRig.LAUGH:return "Laughing";case AvatarRig.SHRUG:return "Shrugging";case AvatarRig.LISTEN:return "Listening";default:return "";}
+    }
+    static int actionEmotion(int action){
+        switch(action){case AvatarRig.CHEER:case AvatarRig.LAUGH:return 6;case AvatarRig.SHRUG:return 2;case AvatarRig.BOW:return 0;default:return 1;}
     }
     static int reaction(int emotion) {
         switch(emotion){

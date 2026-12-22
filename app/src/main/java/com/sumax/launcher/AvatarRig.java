@@ -8,7 +8,7 @@ package com.sumax.launcher;
 final class AvatarRig {
     static final int COLS = 56, ROWS = 120;
     static final int POINTS = (COLS + 1) * (ROWS + 1);
-    static final int NONE = 0, GREET = 1, NOD = 2, CHEER = 3, LISTEN = 4;
+    static final int NONE = 0, GREET = 1, NOD = 2, CHEER = 3, LISTEN = 4, BOW = 5, LAUGH = 6, SHRUG = 7;
     static final int CLOSED = 0, OPEN = 1, WIDE = 2, ROUND = 3;
     private static final float PI = (float)Math.PI;
     private static final float[] HEAD = {0,-5,7,-7,12,-6,-9};
@@ -61,11 +61,25 @@ final class AvatarRig {
         return OPEN;
     }
     static long duration(int action) {
-        switch(action){case GREET:return 1600;case NOD:return 1150;case CHEER:return 1450;case LISTEN:return 1300;default:return 0;}
+        switch(action){case GREET:return 1600;case NOD:return 1150;case CHEER:return 1450;case LISTEN:return 1300;case BOW:return 1850;case LAUGH:return 2100;case SHRUG:return 1600;default:return 0;}
     }
     static final class Pose {
-        float chest,head,headX,shoulderL,shoulderR,elbowL,elbowR,kneeL,kneeR,breath,cape,blink,mouth,round,smile,brow,eyeGlow;
+        float chest,head,headX,shoulderL,shoulderR,elbowL,elbowR,kneeL,kneeR,breath,cape,blink,mouth,round,wide,smile,brow,eyeGlow,eyeOpen,look,cheek;
         float hc,hs,cc,cs,lc,ls,rc,rs,elc,els,erc,ers,klc,kls,krc,krs;
+        // Frame-rate independent easing prevents hard snaps when speech, touch or emotion changes.
+        void approach(Pose target,float dt) {
+            float body=1-(float)Math.exp(-dt*13), face=1-(float)Math.exp(-dt*25);
+            chest+=body*(target.chest-chest);head+=body*(target.head-head);headX+=body*(target.headX-headX);
+            shoulderL+=body*(target.shoulderL-shoulderL);shoulderR+=body*(target.shoulderR-shoulderR);
+            elbowL+=body*(target.elbowL-elbowL);elbowR+=body*(target.elbowR-elbowR);
+            kneeL+=body*(target.kneeL-kneeL);kneeR+=body*(target.kneeR-kneeR);
+            breath+=body*(target.breath-breath);cape+=body*(target.cape-cape);
+            blink=target.blink;mouth+=face*(target.mouth-mouth);round+=face*(target.round-round);
+            wide+=face*(target.wide-wide);smile+=face*(target.smile-smile);brow+=face*(target.brow-brow);
+            eyeGlow+=face*(target.eyeGlow-eyeGlow);eyeOpen+=face*(target.eyeOpen-eyeOpen);
+            look+=face*(target.look-look);cheek+=face*(target.cheek-cheek);
+            matrices();
+        }
         void matrices(){
             hc=cos(rad(head));hs=sin(rad(head));cc=cos(rad(chest));cs=sin(rad(chest));
             lc=cos(rad(shoulderL));ls=sin(rad(shoulderL));rc=cos(rad(shoulderR));rs=sin(rad(shoulderR));
@@ -95,20 +109,32 @@ final class AvatarRig {
         if(action==NOD){p.head+=(9*nod)*strength;p.chest+=4*nod*strength;}
         if(action==CHEER){p.shoulderL-=10*envelope*strength;p.shoulderR+=10*envelope*strength;p.elbowL+=8*gesture*strength;p.elbowR-=8*gesture*strength;}
         if(action==LISTEN){p.head+=4*envelope*strength;p.headX+=2*envelope*strength;}
+        if(action==BOW){float bow=sin(PI*clamp(actionAge/(float)duration(BOW),0,1))*envelope;
+            p.head+=11*bow*strength;p.chest+=5*bow*strength;p.kneeL+=3*bow*strength;p.kneeR-=3*bow*strength;}
+        if(action==LAUGH){float laugh=sin(actionAge/85f)*envelope;
+            p.chest+=2.5f*laugh*strength;p.head-=5*envelope*strength;p.shoulderL+=4*laugh*strength;p.shoulderR-=4*laugh*strength;}
+        if(action==SHRUG){p.shoulderL-=7*envelope*strength;p.shoulderR+=7*envelope*strength;
+            p.elbowL-=10*envelope*strength;p.elbowR+=10*envelope*strength;p.head-=4*envelope*strength;}
         if(speaking){p.head+=sin(clock/205f)*1.6f*strength;p.elbowR+=sin(clock/330f)*4*strength;}
         p.breath=(idle*1.25f+.5f)*strength;p.cape=sin(t*.8f)*4*strength;
         p.blink=blink(clock,mode);
         p.smile=(e==1?.85f:e==6?1:e==4?-.75f:e==5?-.55f:0)*activation;
         p.brow=(e==2?.35f:e==3?.8f:e==4?.45f:e==5?-.9f:0)*activation;
-        p.round=viseme==ROUND?1:0;
+        p.round=viseme==ROUND?1:0;p.wide=viseme==WIDE?1:0;
+        p.eyeOpen=(e==3?.42f:e==5?-.27f:e==4?-.18f:e==1?-.1f:0)*activation;
+        p.look=clamp(gazeX+sin(clock/2100f)*.16f,-1,1);
+        p.cheek=(e==1||e==6?.6f:e==4?-.3f:0)*activation;
+        if(action==LAUGH){p.smile=Math.max(p.smile,envelope);p.cheek=Math.max(p.cheek,envelope);p.eyeOpen-=.18f*envelope;}
+        if(action==SHRUG)p.brow+=.35f*envelope;
         p.mouth=speaking?clamp(mouthEnvelope*(viseme==CLOSED?.25f:viseme==WIDE?.55f:1),0,1):
                 (e==3?.38f*activation:0);
+        if(action==LAUGH&&!speaking)p.mouth=Math.max(p.mouth,envelope*(.35f+.45f*Math.abs(sin(actionAge/85f))));
         p.eyeGlow=clamp((1-p.blink)*(.55f+p.mouth*.3f+Math.abs(p.brow)*.12f),0,1);
         // The source is flattened. Bound joint rotations to avoid stretching
         // the weapon/cape or exposing pixels that were occluded in the art.
         p.head=clamp(p.head,-13,13);p.chest=clamp(p.chest,-5.5f,5.5f);
         p.shoulderL=clamp(p.shoulderL,-13,13);p.shoulderR=clamp(p.shoulderR,-13,13);
-        p.elbowL=clamp(p.elbowL,-16,16);p.elbowR=clamp(p.elbowR,-16,16);
+        p.elbowL=clamp(p.elbowL,-16,16);p.elbowR=clamp(p.elbowR,-16,16);p.kneeL=clamp(p.kneeL,-5,5);p.kneeR=clamp(p.kneeR,-5,5);
         p.matrices();
     }
     private static float distanceToSegment(float x,float y,float ax,float ay,float bx,float by){
@@ -170,9 +196,14 @@ final class AvatarRig {
                 float eye1=patch(x,y,m.e1x,m.e1y,10,8),eye2=patch(x,y,m.e2x,m.e2y,10,8);
                 dy-=p.blink*((y-m.e1y)*eye1+(y-m.e2y)*eye2)*.95f;
                 dy-=p.brow*(eye1+eye2)*1.9f;
+                dy+=p.eyeOpen*((y-m.e1y)*eye1+(y-m.e2y)*eye2)*.8f;
+                dx+=p.look*(eye1+eye2)*1.25f;
                 if(!m.helmet){
                     float mouth=patch(x,y,m.mx,m.my,12,9);
                     dy+=(y-m.my)*p.mouth*.65f*mouth-p.smile*Math.abs(x-m.mx)*.27f*mouth;
+                    dx+=(x-m.mx)*(p.wide*.12f-p.round*.16f)*mouth;
+                    float cheek=patch(x,y,m.mx-7,m.my-5,9,8)+patch(x,y,m.mx+7,m.my-5,9,8);
+                    dy-=p.cheek*cheek*1.25f;
                 }
             }
             out[index]=x+dx;out[index+1]=y+dy;

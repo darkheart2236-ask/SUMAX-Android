@@ -10,7 +10,10 @@ public class AssistantView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF destination = new RectF();
     private AvatarRig.Mesh rig = new AvatarRig.Mesh(1);
-    private final AvatarRig.Pose pose = new AvatarRig.Pose();
+    private AvatarRig.Pose pose = new AvatarRig.Pose();
+    private final AvatarRig.Pose desiredPose = new AvatarRig.Pose();
+    private boolean poseReady, closeUp;
+    private float framing;
     private final Paint facePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path facePath = new Path();
     private final float[] facePoint = new float[2];
@@ -89,7 +92,7 @@ public class AssistantView extends View {
     public void setMode(int m) {
         handler.removeCallbacks(resetEmotion);
         mode = AvatarMotion.clampMode(m);
-        rig = new AvatarRig.Mesh(mode);
+        rig = new AvatarRig.Mesh(mode);poseReady=false;
         listening=false; action=AvatarRig.NONE; gaze=targetGaze=0; modeStart=SystemClock.uptimeMillis();
         emotion = 0;
         speaking = false;
@@ -97,6 +100,8 @@ public class AssistantView extends View {
         motionEnergy = 0;
         load();
     }
+    public void togglePortrait(){closeUp=!closeUp;updateDescription();invalidate();}
+    public boolean isPortrait(){return closeUp;}
     public void setEmotion(int e) {
         emotion = AvatarMotion.clampEmotion(e);
         handler.removeCallbacks(resetEmotion);
@@ -127,7 +132,8 @@ public class AssistantView extends View {
     private void updateDescription() {
         setContentDescription(AvatarMotion.MODES[mode] + " " + AvatarMotion.EMOTIONS[emotion]
                 + (speaking ? ", speaking" : listening ? ", listening" : "")
-                + (action == AvatarRig.GREET ? ", greeting" : action == AvatarRig.CHEER ? ", cheering" : action == AvatarRig.NOD ? ", nodding" : "")
+                + (action != AvatarRig.NONE ? ", "+AvatarActing.actionLabel(action).toLowerCase(java.util.Locale.ROOT) : "")
+                + (closeUp ? ", portrait view" : ", full body view")
                 + ". Tap to react; hold to greet; drag to look.");
     }
     @Override protected void onDetachedFromWindow() {
@@ -170,10 +176,15 @@ public class AssistantView extends View {
         boolean lowPower = powerSaving();
         AvatarMotion.Frame f = AvatarMotion.frame(mode, emotion, now - changed, motionEnergy, lowPower);
         Bitmap frame = bitmap; // Rig calibrated to the original calm cutout.
-        AvatarRig.pose(pose,mode,emotion,now,now-changed,action,now-actionStart,
+        AvatarRig.pose(desiredPose,mode,emotion,now,now-changed,action,now-actionStart,
                 speaking,shape,motionEnergy,gaze,lowPower);
+        pose.approach(desiredPose,poseReady?dt:1f);poseReady=true;
+        framing+=((closeUp?1f:0f)-framing)*Math.min(1,dt*8);
         // Fit a transparent sprite inside the avatar area without clipping its feet or weapon.
         float fit = Math.min(getWidth() * .85f / frame.getWidth(), getHeight() * .75f / frame.getHeight());
+        // Optional presentation mode enlarges the head/upper body, never replaces the original artwork.
+        float portraitFit=Math.min(getWidth()*.72f/frame.getWidth(),getHeight()*.70f/150f);
+        fit+=(portraitFit-fit)*framing;
         float w = frame.getWidth() * fit;
         float h = frame.getHeight() * fit;
         float cx = getWidth() / 2f;
@@ -181,11 +192,13 @@ public class AssistantView extends View {
         float transition = Math.min(1f, (now - changed) / 200f);
         float summon=AvatarRig.smooth((now-modeStart)/360f);
         float scale = f.scale * (.97f + .03f * transition) * (.89f+.11f*summon);
-        destination.set(cx - w/2, cy - h/2, cx + w/2, cy + h/2);
+        float top=cy-h/2;
+        top+=(getHeight()*.10f-top)*framing;
+        destination.set(cx-w/2,top,cx+w/2,top+h);
 
         // The aura conveys the current reaction even without optional facial sprites.
         paint.setColor(emotion == 0 ? modeColors[mode] : AvatarMotion.aura(emotion));
-        paint.setAlpha((int)(32 + 90 * f.energy));
+        paint.setAlpha((int)((32 + 90 * f.energy)*(1-framing)));
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(Math.max(1f, getResources().getDisplayMetrics().density));
         float radius = w * (.46f + f.energy * .12f);
@@ -194,7 +207,8 @@ public class AssistantView extends View {
         paint.setStyle(Paint.Style.FILL);
         paint.setAlpha(255);
         canvas.save();
-        canvas.rotate(f.angle, cx, cy + h*.26f);
+        canvas.clipRect(0,0,getWidth(),getHeight()*.91f);
+        canvas.rotate(f.angle*(1-framing*.7f), cx, cy + h*.26f);
         canvas.scale(scale, scale, cx, cy);
         if(frame.getWidth()==rig.m.width && frame.getHeight()==455){
             float sx=w/rig.m.width,sy=h/455f;
@@ -209,7 +223,7 @@ public class AssistantView extends View {
         float baseline = getHeight() - 4 * getResources().getDisplayMetrics().density;
         if (getHeight() > 80 * getResources().getDisplayMetrics().density)
             canvas.drawText(AvatarMotion.EMOTIONS[emotion].toUpperCase(java.util.Locale.ROOT)
-                    + (speaking ? " · SPEAKING" : listening ? " · LISTENING" : action==AvatarRig.GREET ? " · GREETING" : ""), cx, baseline, paint);
+                    + (speaking ? " · SPEAKING" : listening ? " · LISTENING" : action!=AvatarRig.NONE ? " · "+AvatarActing.actionLabel(action).toUpperCase(java.util.Locale.ROOT) : closeUp?" · PORTRAIT":""), cx, baseline, paint);
         if (isShown() && hasWindowFocus()) postInvalidateDelayed(lowPower && !speaking ? 100 : 33);
     }
 
@@ -236,7 +250,7 @@ public class AssistantView extends View {
             facePaint.setStyle(Paint.Style.FILL);
         }
         if(pose.mouth>.10f || Math.abs(pose.smile)>.2f){
-            float mw=(pose.round>.5f?1.9f:3.0f)*sx;
+            float mw=(3.0f-1.1f*pose.round+1.1f*pose.wide)*sx;
             float mh=(.25f+2.1f*pose.mouth)*sy;
             point(m.mx,m.my,sx,sy);
             float x=facePoint[0],y=facePoint[1];
@@ -247,6 +261,10 @@ public class AssistantView extends View {
             facePath.quadTo(x,y-mh,x+mw,y-corner);
             facePath.quadTo(x,y+mh*1.45f,x-mw,y-corner);facePath.close();
             c.drawPath(facePath,facePaint);
+            if(pose.mouth>.42f && pose.round<.6f){
+                facePaint.setColor(mode==0?0xffe8d0c5:0xfff9dfd0);facePaint.setAlpha(180);
+                c.drawOval(x-mw*.6f,y-mh*.15f,x+mw*.6f,y+mh*.12f,facePaint);
+            }
         }
     }
 }
