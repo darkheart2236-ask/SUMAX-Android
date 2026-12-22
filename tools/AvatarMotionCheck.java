@@ -40,7 +40,11 @@ public final class AvatarMotionCheck {
         check(action.head>idle.head+4,"bow head movement");
         AvatarRig.pose(action,mode,0,800,800,AvatarRig.SHRUG,650,false,AvatarRig.CLOSED,0,0,false);
         check(Math.abs(action.elbowL-idle.elbowL)>3,"shrug arm movement");
-        for(int emotion=0;emotion<7;emotion++) for(int gesture=0;gesture<=7;gesture++) {
+        AvatarRig.pose(action,mode,0,800,800,AvatarRig.WAVE_LEFT,650,false,AvatarRig.CLOSED,0,0,false);
+        check(Math.abs(action.elbowL-idle.elbowL)>5 && Math.abs(action.elbowR-idle.elbowR)<.001f,"screen-left independent arm");
+        AvatarRig.pose(action,mode,0,800,800,AvatarRig.WAVE_RIGHT,650,false,AvatarRig.CLOSED,0,0,false);
+        check(Math.abs(action.elbowR-idle.elbowR)>5 && Math.abs(action.elbowL-idle.elbowL)<.001f,"screen-right independent arm");
+        for(int emotion=0;emotion<7;emotion++) for(int gesture=0;gesture<=AvatarRig.POINT_RIGHT;gesture++) {
             AvatarRig.pose(action,mode,emotion,1700,600,gesture,650,true,AvatarRig.OPEN,.8f,.7f,false);
             float[] vertices=mesh.deform(action,0,0,1,1);
             check(vertices.length==AvatarRig.POINTS*2,"mesh dimensions");
@@ -86,6 +90,19 @@ public final class AvatarMotionCheck {
         check(AvatarActing.speechShape("map",0)==AvatarRig.CLOSED && AvatarActing.speechShape("map",.5f)==AvatarRig.OPEN && AvatarActing.speechShape("map",.99f)==AvatarRig.CLOSED,"per-letter speech shapes");
         check(AvatarActing.openness(AvatarRig.CLOSED,.5f,3)==0,"closed consonant mouth");
         for(int m=0;m<3;m++){int delay=new int[]{150,160,180}[m];check(AvatarActing.frame(m,0)==0 && AvatarActing.frame(m,delay*8)==8 && AvatarActing.frame(m,delay*9)==0,"cinematic frame timing");}
+        AvatarActing.SpeechTiming speech=new AvatarActing.SpeechTiming();
+        speech.begin("map, moon!",1000,1);
+        check(speech.shape(1000)==AvatarRig.CLOSED,"fallback closed consonant");
+        check(speech.shape(1080)==AvatarRig.OPEN,"fallback vowel");
+        check(speech.shape(1250)==AvatarRig.CLOSED,"fallback comma pause");
+        check(speech.shape(10000)==AvatarRig.CLOSED,"fallback ends, no looping");
+        speech.range(5,9,2000);
+        check(speech.shape(2000)==AvatarRig.CLOSED && speech.shape(2070)==AvatarRig.ROUND,"playback range resync");
+        check(speech.shape(2500)==AvatarRig.CLOSED,"range ends in silence");
+        speech.clear();
+        check(speech.shape(2070)==AvatarRig.CLOSED,"cancellation clears speech");
+        check(AvatarActing.action("wave left")==AvatarRig.WAVE_LEFT && AvatarActing.action("point right")==AvatarRig.POINT_RIGHT,"independent commands");
+        System.out.println("PASS: playback-anchored speech timing, fallback pauses, cancellation and independent left/right gestures.");
         System.out.println("PASS: extended gestures, smooth emotion blending, facial acting, per-letter speech shapes and cinematic frame timing.");
         System.out.println("PASS: three original sprites, seven emotional poses, calibrated joint meshes, independent head and arm gestures, blink cycles, coarse visemes, bounded vertices.");
     }

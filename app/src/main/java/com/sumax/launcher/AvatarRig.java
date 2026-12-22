@@ -8,7 +8,7 @@ package com.sumax.launcher;
 final class AvatarRig {
     static final int COLS = 56, ROWS = 120;
     static final int POINTS = (COLS + 1) * (ROWS + 1);
-    static final int NONE = 0, GREET = 1, NOD = 2, CHEER = 3, LISTEN = 4, BOW = 5, LAUGH = 6, SHRUG = 7;
+    static final int NONE = 0, GREET = 1, NOD = 2, CHEER = 3, LISTEN = 4, BOW = 5, LAUGH = 6, SHRUG = 7, WAVE_LEFT = 8, WAVE_RIGHT = 9, POINT_LEFT = 10, POINT_RIGHT = 11;
     static final int CLOSED = 0, OPEN = 1, WIDE = 2, ROUND = 3;
     private static final float PI = (float)Math.PI;
     private static final float[] HEAD = {0,-5,7,-7,12,-6,-9};
@@ -61,7 +61,7 @@ final class AvatarRig {
         return OPEN;
     }
     static long duration(int action) {
-        switch(action){case GREET:return 1600;case NOD:return 1150;case CHEER:return 1450;case LISTEN:return 1300;case BOW:return 1850;case LAUGH:return 2100;case SHRUG:return 1600;default:return 0;}
+        switch(action){case GREET:return 1600;case NOD:return 1150;case CHEER:return 1450;case LISTEN:return 1300;case BOW:return 1850;case LAUGH:return 2100;case SHRUG:return 1600;case WAVE_LEFT:case WAVE_RIGHT:return 1750;case POINT_LEFT:case POINT_RIGHT:return 1450;default:return 0;}
     }
     static final class Pose {
         float chest,head,headX,shoulderL,shoulderR,elbowL,elbowR,kneeL,kneeR,breath,cape,blink,mouth,round,wide,smile,brow,eyeGlow,eyeOpen,look,cheek;
@@ -115,7 +115,18 @@ final class AvatarRig {
             p.chest+=2.5f*laugh*strength;p.head-=5*envelope*strength;p.shoulderL+=4*laugh*strength;p.shoulderR-=4*laugh*strength;}
         if(action==SHRUG){p.shoulderL-=7*envelope*strength;p.shoulderR+=7*envelope*strength;
             p.elbowL-=10*envelope*strength;p.elbowR+=10*envelope*strength;p.head-=4*envelope*strength;}
-        if(speaking){p.head+=sin(clock/205f)*1.6f*strength;p.elbowR+=sin(clock/330f)*4*strength;}
+        if(action==WAVE_LEFT){p.shoulderL-=9*envelope*strength;p.elbowL-=(10+6*gesture)*envelope*strength;}
+        if(action==WAVE_RIGHT){p.shoulderR+=9*envelope*strength;p.elbowR+=(10+6*gesture)*envelope*strength;}
+        if(action==POINT_LEFT){p.shoulderL+=11*envelope*strength;p.elbowL-=9*envelope*strength;p.head-=3*envelope*strength;}
+        if(action==POINT_RIGHT){p.shoulderR-=11*envelope*strength;p.elbowR+=9*envelope*strength;p.head+=3*envelope*strength;}
+        // Speech beats animate different arms, with mode-specific pacing and no motion during a pause.
+        if(speaking){
+            float beat=mouthEnvelope*strength;
+            float side=sin(clock/(mode==1?580f:mode==2?380f:465f));
+            p.head+=sin(clock/205f)*2.2f*beat;
+            p.elbowL-=Math.max(0,side)*5*beat;
+            p.elbowR+=Math.max(0,-side)*5*beat;
+        }
         p.breath=(idle*1.25f+.5f)*strength;p.cape=sin(t*.8f)*4*strength;
         p.blink=blink(clock,mode);
         p.smile=(e==1?.85f:e==6?1:e==4?-.75f:e==5?-.55f:0)*activation;

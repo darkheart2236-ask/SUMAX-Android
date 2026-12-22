@@ -17,9 +17,9 @@ public class AssistantView extends View {
     private final Paint facePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path facePath = new Path();
     private final float[] facePoint = new float[2];
-    private long actionStart, rangeStart, modeStart;
+    private long actionStart, modeStart;
     private int action = AvatarRig.NONE;
-    private String spokenWord="";
+    private final AvatarActing.SpeechTiming speechTiming=new AvatarActing.SpeechTiming();
     private boolean listening;
     private float gaze, targetGaze, touchOrigin;
     private boolean dragged;
@@ -33,7 +33,7 @@ public class AssistantView extends View {
     private int mode = 1, emotion = 0;
     private Bitmap bitmap;
     private boolean speaking;
-    private long speechBeatUntil, changed = SystemClock.uptimeMillis(), lastFrame;
+    private long changed = SystemClock.uptimeMillis(), lastFrame;
     private float motionEnergy;
     private final int[] modeColors = {0xff55ddff, 0xffb49aff, 0xffff626d};
 
@@ -65,12 +65,15 @@ public class AssistantView extends View {
         android.os.PowerManager pm = (android.os.PowerManager)getContext().getSystemService(Context.POWER_SERVICE);
         return pm != null && pm.isPowerSaveMode();
     }
-    public void markSpeechRange(CharSequence word) {
-        rangeStart = SystemClock.uptimeMillis();
-        speechBeatUntil = rangeStart + Math.max(100, Math.min(480, word.length() * 65));
-        spokenWord=word.toString();
+    public void beginSpeech(String text,float rate) {
+        speechTiming.begin(text,SystemClock.uptimeMillis(),rate);
+        setSpeaking(true);
+    }
+    public void markSpeechRange(int start,int end) {
+        speechTiming.range(start,end,SystemClock.uptimeMillis());
         invalidate();
     }
+    public void stopAction(){action=AvatarRig.NONE;updateDescription();invalidate();}
     public void setListening(boolean value) {
         listening=value;
         if(value)startAction(AvatarRig.LISTEN);
@@ -82,7 +85,7 @@ public class AssistantView extends View {
     }
     public void setSpeaking(boolean value) {
         speaking = value;
-        if (!value) { speechBeatUntil = 0; rangeStart=0; spokenWord=""; }
+        if (!value) speechTiming.clear();
         else listening=false;
         handler.removeCallbacks(resetEmotion);
         if (!value && emotion != 0 && emotion != 2) handler.postDelayed(resetEmotion, 1800);
@@ -96,7 +99,7 @@ public class AssistantView extends View {
         listening=false; action=AvatarRig.NONE; gaze=targetGaze=0; modeStart=SystemClock.uptimeMillis();
         emotion = 0;
         speaking = false;
-        speechBeatUntil = 0;
+        speechTiming.clear();
         motionEnergy = 0;
         load();
     }
@@ -139,7 +142,7 @@ public class AssistantView extends View {
     @Override protected void onDetachedFromWindow() {
         handler.removeCallbacks(resetEmotion);
         speaking = false; listening=false; action=AvatarRig.NONE;
-        speechBeatUntil = 0;
+        speechTiming.clear();
         motionEnergy = 0;
         lastFrame = 0;
         super.onDetachedFromWindow();
@@ -165,11 +168,8 @@ public class AssistantView extends View {
         long now = SystemClock.uptimeMillis();
         float dt = lastFrame == 0 ? .033f : Math.min(.1f, (now-lastFrame)/1000f);
         lastFrame = now;
-        boolean timedRange=now<speechBeatUntil;
-        float phase=timedRange?(now-rangeStart)/(float)Math.max(1,speechBeatUntil-rangeStart):(now%310)/310f;
-        int shape=timedRange?AvatarActing.speechShape(spokenWord,phase):AvatarRig.OPEN;
-        float syllable=timedRange?AvatarActing.openness(shape,phase,spokenWord.length()):(float)Math.sin(Math.PI * phase);
-        float mouthTarget=speaking?Math.max(0,syllable):0;
+        int shape=speaking?speechTiming.shape(now):AvatarRig.CLOSED;
+        float mouthTarget=speaking?speechTiming.openness(now):0;
         motionEnergy += (mouthTarget-motionEnergy)*Math.min(1f,dt*17f);
         gaze+=(targetGaze-gaze)*Math.min(1f,dt*9f);
         if(action!=AvatarRig.NONE && now-actionStart>=AvatarRig.duration(action)){action=AvatarRig.NONE;updateDescription();}
