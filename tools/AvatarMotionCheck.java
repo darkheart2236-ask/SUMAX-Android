@@ -67,6 +67,11 @@ public final class AvatarMotionCheck {
             check(postures.size()==7, "all emotions have distinct postures " + m);
         }
         check(AvatarRig.viseme("moon")==AvatarRig.ROUND && AvatarRig.viseme("cat")==AvatarRig.OPEN && AvatarRig.viseme("see")==AvatarRig.OPEN && AvatarRig.viseme("hi")==AvatarRig.WIDE && AvatarRig.viseme("")==AvatarRig.CLOSED,"viseme classification");
+        check(AvatarActing.action("wave")==AvatarRig.GREET && AvatarActing.action("nod")==AvatarRig.NOD && AvatarActing.action("cheer")==AvatarRig.CHEER && AvatarActing.action("time")==AvatarRig.NONE,"local actions");
+        check(AvatarActing.speechShape("map",0)==AvatarRig.CLOSED && AvatarActing.speechShape("map",.5f)==AvatarRig.OPEN && AvatarActing.speechShape("map",.99f)==AvatarRig.CLOSED,"per-letter speech shapes");
+        check(AvatarActing.openness(AvatarRig.CLOSED,.5f,3)==0,"closed consonant mouth");
+        for(int m=0;m<3;m++){int delay=new int[]{150,160,180}[m];check(AvatarActing.frame(m,0)==0 && AvatarActing.frame(m,delay*8)==8 && AvatarActing.frame(m,delay*9)==0,"cinematic frame timing");}
+        System.out.println("PASS: local gestures, per-letter speech shapes and cinematic frame timing.");
         System.out.println("PASS: three original sprites, seven emotional poses, calibrated joint meshes, independent head and arm gestures, blink cycles, coarse visemes, bounded vertices.");
     }
 }

@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' }
 android { namespace 'com.sumax.launcher'; compileSdk 35
- defaultConfig { applicationId 'com.sumax.launcher'; minSdk 26; targetSdk 35; versionCode 31; versionName '0.31' }
+ defaultConfig { applicationId 'com.sumax.launcher'; minSdk 26; targetSdk 35; versionCode 32; versionName '0.32' }
 }
 
 // Decode optional text-transport artwork into packaged Android assets.
@@ -53,7 +53,7 @@ tasks.named('preBuild').configure { dependsOn(verifyCharacters) }
 
 // Exercise the platform-independent reaction logic in the APK's build.
 def compileMotionCheck = tasks.register('compileSumaxMotionCheck', JavaCompile) {
- source = files('src/main/java/com/sumax/launcher/AvatarMotion.java', 'src/main/java/com/sumax/launcher/AvatarRig.java', '../tools/AvatarMotionCheck.java')
+ source = files('src/main/java/com/sumax/launcher/AvatarMotion.java', 'src/main/java/com/sumax/launcher/AvatarRig.java', 'src/main/java/com/sumax/launcher/AvatarActing.java', '../tools/AvatarMotionCheck.java')
  classpath = files()
  destinationDirectory = layout.buildDirectory.dir('sumaxMotionCheck')
  options.release.set(17)
@@ -65,3 +65,17 @@ def checkMotion = tasks.register('verifySumaxMotion', JavaExec) {
  workingDir = rootProject.projectDir
 }
 tasks.named('preBuild').configure { dependsOn(checkMotion) }
+
+// Each optional cinematic contains the nine frames of the owner's animation.
+tasks.register('verifySumaxCinematics') {
+ inputs.dir(file('src/main/assets/cinematics'))
+ doLast {
+  ['hunter','shadow','guardian'].each { mode ->
+   def f = file("src/main/assets/cinematics/${mode}.webp")
+   if (!f.isFile() || f.length()<1000) throw new GradleException("Missing SUMAX cinematic: ${mode}")
+   def header = f.newInputStream().withCloseable { it.readNBytes(12) }
+   if(new String(header,0,4,'US-ASCII')!='RIFF' || new String(header,8,4,'US-ASCII')!='WEBP') throw new GradleException("Invalid SUMAX cinematic: ${mode}")
+  }
+ }
+}
+tasks.named('preBuild').configure { dependsOn('verifySumaxCinematics') }

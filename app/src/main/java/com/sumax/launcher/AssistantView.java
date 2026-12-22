@@ -15,7 +15,8 @@ public class AssistantView extends View {
     private final Path facePath = new Path();
     private final float[] facePoint = new float[2];
     private long actionStart, rangeStart, modeStart;
-    private int action = AvatarRig.NONE, speechViseme = AvatarRig.OPEN;
+    private int action = AvatarRig.NONE;
+    private String spokenWord="";
     private boolean listening;
     private float gaze, targetGaze, touchOrigin;
     private boolean dragged;
@@ -64,7 +65,7 @@ public class AssistantView extends View {
     public void markSpeechRange(CharSequence word) {
         rangeStart = SystemClock.uptimeMillis();
         speechBeatUntil = rangeStart + Math.max(100, Math.min(480, word.length() * 65));
-        speechViseme = AvatarRig.viseme(word);
+        spokenWord=word.toString();
         invalidate();
     }
     public void setListening(boolean value) {
@@ -72,13 +73,13 @@ public class AssistantView extends View {
         if(value)startAction(AvatarRig.LISTEN);
         updateDescription();invalidate();
     }
-    private void startAction(int value) {
+    public void startAction(int value) {
         action=value;actionStart=SystemClock.uptimeMillis();
         updateDescription();invalidate();
     }
     public void setSpeaking(boolean value) {
         speaking = value;
-        if (!value) { speechBeatUntil = 0; rangeStart=0; }
+        if (!value) { speechBeatUntil = 0; rangeStart=0; spokenWord=""; }
         else listening=false;
         handler.removeCallbacks(resetEmotion);
         if (!value && emotion != 0 && emotion != 2) handler.postDelayed(resetEmotion, 1800);
@@ -100,6 +101,7 @@ public class AssistantView extends View {
         emotion = AvatarMotion.clampEmotion(e);
         handler.removeCallbacks(resetEmotion);
         if (!speaking && emotion != 0 && emotion != 2) handler.postDelayed(resetEmotion, 4500);
+        int reaction=AvatarActing.reaction(emotion);if(reaction!=AvatarRig.NONE)startAction(reaction);
         load();
     }
     private Bitmap read(String path) {
@@ -159,7 +161,8 @@ public class AssistantView extends View {
         lastFrame = now;
         boolean timedRange=now<speechBeatUntil;
         float phase=timedRange?(now-rangeStart)/(float)Math.max(1,speechBeatUntil-rangeStart):(now%310)/310f;
-        float syllable=(float)Math.sin(Math.PI * phase);
+        int shape=timedRange?AvatarActing.speechShape(spokenWord,phase):AvatarRig.OPEN;
+        float syllable=timedRange?AvatarActing.openness(shape,phase,spokenWord.length()):(float)Math.sin(Math.PI * phase);
         float mouthTarget=speaking?Math.max(0,syllable):0;
         motionEnergy += (mouthTarget-motionEnergy)*Math.min(1f,dt*17f);
         gaze+=(targetGaze-gaze)*Math.min(1f,dt*9f);
@@ -168,7 +171,7 @@ public class AssistantView extends View {
         AvatarMotion.Frame f = AvatarMotion.frame(mode, emotion, now - changed, motionEnergy, lowPower);
         Bitmap frame = bitmap; // Rig calibrated to the original calm cutout.
         AvatarRig.pose(pose,mode,emotion,now,now-changed,action,now-actionStart,
-                speaking,timedRange?speechViseme:AvatarRig.OPEN,motionEnergy,gaze,lowPower);
+                speaking,shape,motionEnergy,gaze,lowPower);
         // Fit a transparent sprite inside the avatar area without clipping its feet or weapon.
         float fit = Math.min(getWidth() * .85f / frame.getWidth(), getHeight() * .75f / frame.getHeight());
         float w = frame.getWidth() * fit;
